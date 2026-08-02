@@ -1,0 +1,13 @@
+pandas
+numpy
+scikit-learn
+joblib
+rank-bm25
+langgraph
+mcp==2.0.0
+fastapi
+uvicorn
+strawberry-graphql
+httpx
+pytest
+python-multipart
