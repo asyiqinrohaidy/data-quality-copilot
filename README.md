@@ -5,8 +5,6 @@ records using a trained anomaly detection model, and explains *why* a
 record was flagged by retrieving and reasoning over written data-quality
 rules — combining classical ML (detection) with GenAI/RAG (explanation).
 
-## Status: Day 7 of 7 — complete
-
 ## What exists so far
 - `src/generate_dataset.py` — generates a synthetic shipment/inventory
   dataset (`data/shipment_records.csv`) with realistic field distributions
