@@ -81,8 +81,8 @@
     .results-panel, .form-panel { padding: 18px; }
   }
 
-  .field-row { display: flex; gap: 10px; margin-bottom: 10px; }
-  .field { flex: 1; display: flex; flex-direction: column; gap: 4px; }
+  .field-row { display: flex; gap: 10px; margin-bottom: 10px; width: 100%; }
+  .field { flex: 1; display: flex; flex-direction: column; gap: 4px; min-width: 0; }
   .field label {
     font-size: 11.5px;
     color: var(--text-faint);
@@ -97,6 +97,7 @@
     color: var(--text);
     font-family: 'IBM Plex Mono', monospace;
     font-size: 13.5px;
+    width: 100%;
   }
   .field input:focus {
     outline: none;
@@ -309,6 +310,31 @@
       <button type="button" class="btn-primary" id="csv-upload-btn" onclick="uploadCsv()">Upload and check CSV</button>
       <p class="csv-hint">Expects columns: shipment_id, origin_country, destination_country, order_date, delivery_date, weight_kg, quantity, unit_price_usd, total_value_usd, carrier, status</p>
     </div>
+
+    <div class="csv-section">
+      <div class="csv-divider"><span>or fetch from SFTP</span></div>
+      <div class="field-row">
+        <div class="field"><label for="sftp-host">Host</label><input id="sftp-host" placeholder="sftp.example.com"></div>
+        <div class="field"><label for="sftp-port">Port</label><input id="sftp-port" placeholder="22" value="22"></div>
+      </div>
+      <div class="field-row">
+        <div class="field"><label for="sftp-username">Username</label><input id="sftp-username" placeholder="username"></div>
+        <div class="field"><label for="sftp-password">Password</label><input id="sftp-password" type="password" placeholder="password"></div>
+      </div>
+      <div class="field-row">
+        <div class="field"><label for="sftp-path">Remote file path</label><input id="sftp-path" placeholder="uploads/shipments.csv"></div>
+      </div>
+      <button type="button" class="btn-primary" id="sftp-fetch-btn" onclick="fetchFromSftp()">Fetch and check</button>
+    </div>
+
+    <div class="csv-section">
+      <div class="csv-divider"><span>or fetch from Snowflake</span></div>
+      <div class="field-row">
+        <div class="field"><label for="snowflake-table">Table name</label><input id="snowflake-table" placeholder="SHIPMENT_RECORDS"></div>
+      </div>
+      <button type="button" class="btn-primary" id="snowflake-fetch-btn" onclick="fetchFromSnowflake()">Fetch and check</button>
+      <p class="csv-hint">Connection details (account, warehouse, database, schema) are configured server-side via environment variables, not entered here.</p>
+    </div>
   </div>
 
   <div class="results-panel" id="results">
@@ -320,6 +346,89 @@
 const API_BASE = window.location.origin;
 
 let _pendingCsvFile = null;
+
+async function fetchFromSnowflake(confirmedMapping) {
+  const btn = document.getElementById("snowflake-fetch-btn");
+  const results = document.getElementById("results");
+  const table_name = document.getElementById("snowflake-table").value.trim();
+
+  if (!table_name) {
+    results.innerHTML = '<div class="error">Enter a table name.</div>';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Fetching...";
+  results.innerHTML = '<div class="loading">Connecting to Snowflake and running the query...</div>';
+
+  try {
+    const res = await fetch(`${API_BASE}/check-records-snowflake`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ table_name, column_mapping: confirmedMapping || null }),
+    });
+    const data = await res.json();
+
+    if (!data.success && data.error === "snowflake_error") {
+      results.innerHTML = `<div class="error">${data.message}</div>`;
+    } else if (!data.success && data.error === "column_mismatch") {
+      renderColumnMismatch(data, "snowflake");
+    } else if (!data.success) {
+      results.innerHTML = `<div class="error">${data.message || "Could not process this table."}</div>`;
+    } else {
+      renderBatchResults(data);
+    }
+  } catch (err) {
+    results.innerHTML = `<div class="error">Could not reach the API: ${err.message}</div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Fetch and check";
+  }
+}
+
+async function fetchFromSftp(confirmedMapping) {
+  const btn = document.getElementById("sftp-fetch-btn");
+  const results = document.getElementById("results");
+
+  const host = document.getElementById("sftp-host").value.trim();
+  const port = parseInt(document.getElementById("sftp-port").value.trim() || "22", 10);
+  const username = document.getElementById("sftp-username").value.trim();
+  const password = document.getElementById("sftp-password").value;
+  const remote_path = document.getElementById("sftp-path").value.trim();
+
+  if (!host || !username || !password || !remote_path) {
+    results.innerHTML = '<div class="error">Fill in host, username, password, and remote file path.</div>';
+    return;
+  }
+
+  btn.disabled = true;
+  btn.textContent = "Fetching...";
+  results.innerHTML = '<div class="loading">Connecting to SFTP server and fetching the file...</div>';
+
+  try {
+    const res = await fetch(`${API_BASE}/check-records-sftp`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ host, port, username, password, remote_path, column_mapping: confirmedMapping || null }),
+    });
+    const data = await res.json();
+
+    if (!data.success && data.error === "sftp_error") {
+      results.innerHTML = `<div class="error">${data.message}</div>`;
+    } else if (!data.success && data.error === "column_mismatch") {
+      renderColumnMismatch(data, "sftp");
+    } else if (!data.success) {
+      results.innerHTML = `<div class="error">${data.message || "Could not process this file."}</div>`;
+    } else {
+      renderBatchResults(data);
+    }
+  } catch (err) {
+    results.innerHTML = `<div class="error">Could not reach the API: ${err.message}</div>`;
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "Fetch and check";
+  }
+}
 
 async function uploadCsv(confirmedMapping) {
   const input = document.getElementById("csv-file-input");
@@ -348,7 +457,7 @@ async function uploadCsv(confirmedMapping) {
     const data = await res.json();
 
     if (!data.success && data.error === "column_mismatch") {
-      renderColumnMismatch(data);
+      renderColumnMismatch(data, "upload");
     } else if (!data.success) {
       results.innerHTML = `<div class="error">${data.message || "Could not process this file."}</div>`;
     } else {
@@ -362,7 +471,7 @@ async function uploadCsv(confirmedMapping) {
   }
 }
 
-function renderColumnMismatch(data) {
+function renderColumnMismatch(data, source) {
   const results = document.getElementById("results");
   const hasSuggestions = Object.keys(data.suggested_mapping || {}).length > 0;
   const canConfirm = hasSuggestions && data.unmapped_missing.length === 0;
@@ -408,6 +517,7 @@ function renderColumnMismatch(data) {
   if (canConfirm) {
     html += `<button type="button" class="btn-primary" style="margin-top:14px;" onclick="confirmSuggestedMapping()">Use this mapping and check</button>`;
     window._suggestedMapping = data.suggested_mapping;
+    window._mismatchSource = source;
   }
 
   html += `</div>`;
@@ -415,7 +525,13 @@ function renderColumnMismatch(data) {
 }
 
 function confirmSuggestedMapping() {
-  uploadCsv(window._suggestedMapping);
+  if (window._mismatchSource === "sftp") {
+    fetchFromSftp(window._suggestedMapping);
+  } else if (window._mismatchSource === "snowflake") {
+    fetchFromSnowflake(window._suggestedMapping);
+  } else {
+    uploadCsv(window._suggestedMapping);
+  }
 }
 
 function renderBatchResults(data) {
