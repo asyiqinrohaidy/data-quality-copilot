@@ -253,6 +253,15 @@
   .col-missing { background: var(--amber-bg); color: var(--amber); }
   .col-unexpected { background: #331C3A; color: #B57FD9; }
 
+  .mapping-list { margin-bottom: 4px; }
+  .mapping-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 8px;
+  }
+  .mapping-arrow { color: var(--text-faint); font-size: 13px; }
+
   .batch-table {
     width: 100%;
     border-collapse: collapse;
@@ -294,161 +303,44 @@
 
 <div class="layout">
   <div class="form-panel">
-    <div class="preset-row">
-      <button onclick="loadPreset('clean')">Load clean example</button>
-      <button onclick="loadPreset('bad')">Load bad example</button>
-    </div>
-
-    <form id="record-form">
-      <div class="field-row">
-        <div class="field"><label for="shipment_id">Shipment ID</label><input id="shipment_id" value="SHP-DEMO-001"></div>
-      </div>
-      <div class="field-row">
-        <div class="field"><label for="origin_country">Origin</label><input id="origin_country" value="Malaysia"></div>
-        <div class="field"><label for="destination_country">Destination</label><input id="destination_country" value="Germany"></div>
-      </div>
-      <div class="field-row">
-        <div class="field"><label for="order_date">Order date</label><input id="order_date" value="2026-01-01"></div>
-        <div class="field"><label for="delivery_date">Delivery date</label><input id="delivery_date" value="2026-01-15"></div>
-      </div>
-      <div class="field-row">
-        <div class="field"><label for="weight_kg">Weight (kg)</label><input id="weight_kg" value="25.0"></div>
-        <div class="field"><label for="quantity">Quantity</label><input id="quantity" value="100"></div>
-      </div>
-      <div class="field-row">
-        <div class="field"><label for="unit_price_usd">Unit price (USD)</label><input id="unit_price_usd" value="15.0"></div>
-        <div class="field"><label for="total_value_usd">Total value (USD)</label><input id="total_value_usd" value="1500.0"></div>
-      </div>
-      <div class="field-row">
-        <div class="field"><label for="carrier">Carrier</label><input id="carrier" value="DHL Express"></div>
-        <div class="field"><label for="status">Status</label><input id="status" value="delivered"></div>
-      </div>
-
-      <button type="submit" class="btn-primary" id="submit-btn">Check record</button>
-    </form>
-
     <div class="csv-section">
-      <div class="csv-divider"><span>or check a whole CSV</span></div>
+      <h3 style="margin:0 0 14px; font-size:15px; font-weight:600;">Upload a CSV to check</h3>
       <input type="file" id="csv-file-input" accept=".csv" class="csv-file-input">
-      <button type="button" class="btn-secondary" id="csv-upload-btn" onclick="uploadCsv()">Upload and check CSV</button>
+      <button type="button" class="btn-primary" id="csv-upload-btn" onclick="uploadCsv()">Upload and check CSV</button>
       <p class="csv-hint">Expects columns: shipment_id, origin_country, destination_country, order_date, delivery_date, weight_kg, quantity, unit_price_usd, total_value_usd, carrier, status</p>
     </div>
   </div>
 
   <div class="results-panel" id="results">
-    <div class="results-empty">Fill in a record and click "Check record" to see results here.</div>
+    <div class="results-empty">Upload a CSV to see results here.</div>
   </div>
 </div>
 
 <script>
 const API_BASE = window.location.origin;
 
-const PRESETS = {
-  clean: {
-    shipment_id: "SHP-DEMO-001", origin_country: "Malaysia", destination_country: "Germany",
-    order_date: "2026-01-01", delivery_date: "2026-01-15", weight_kg: "25.0", quantity: "100",
-    unit_price_usd: "15.0", total_value_usd: "1500.0", carrier: "DHL Express", status: "delivered",
-  },
-  bad: {
-    shipment_id: "SHP-DEMO-002", origin_country: "Malaysia", destination_country: "Germany",
-    order_date: "2026-01-01", delivery_date: "2026-01-15", weight_kg: "0.0", quantity: "-5",
-    unit_price_usd: "15.0", total_value_usd: "1500.0", carrier: "DHL Express", status: "delivered",
-  },
-};
+let _pendingCsvFile = null;
 
-function loadPreset(name) {
-  const data = PRESETS[name];
-  for (const key in data) {
-    document.getElementById(key).value = data[key];
-  }
-}
-
-function fieldTypeCast(id, value) {
-  const numericFields = ["weight_kg", "unit_price_usd", "total_value_usd"];
-  const intFields = ["quantity"];
-  if (numericFields.includes(id)) return parseFloat(value);
-  if (intFields.includes(id)) return parseInt(value, 10);
-  return value;
-}
-
-document.getElementById("record-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  const btn = document.getElementById("submit-btn");
-  const results = document.getElementById("results");
-
-  const fieldIds = ["shipment_id", "origin_country", "destination_country", "order_date",
-                     "delivery_date", "weight_kg", "quantity", "unit_price_usd",
-                     "total_value_usd", "carrier", "status"];
-  const record = {};
-  fieldIds.forEach(id => { record[id] = fieldTypeCast(id, document.getElementById(id).value); });
-
-  btn.disabled = true;
-  btn.textContent = "Checking...";
-  results.innerHTML = '<div class="loading">Running rule checks, anomaly detection, and retrieval...</div>';
-
-  try {
-    const res = await fetch(`${API_BASE}/check-record`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(record),
-    });
-    if (!res.ok) throw new Error(`Server returned ${res.status}`);
-    const data = await res.json();
-    renderResults(data);
-  } catch (err) {
-    results.innerHTML = `<div class="error">Could not reach the API: ${err.message}. Is uvicorn still running?</div>`;
-  } finally {
-    btn.disabled = false;
-    btn.textContent = "Check record";
-  }
-});
-
-function renderResults(data) {
-  const results = document.getElementById("results");
-  const clean = data.issues_found === 0;
-
-  let html = `
-    <div class="summary-line">
-      <span class="record-id">${data.record_id || "—"}</span>
-      <span class="status-pill ${clean ? "status-clean" : "status-flagged"}">
-        ${clean ? "No issues found" : `${data.issues_found} issue${data.issues_found > 1 ? "s" : ""} found`}
-      </span>
-    </div>
-  `;
-
-  data.explanations.forEach(exp => {
-    const sourceLabel = exp.source === "ml" ? "ML MODEL" : "RULE";
-    const sourceClass = exp.source === "ml" ? "source-ml" : "source-deterministic";
-    html += `
-      <div class="issue-card">
-        <div class="issue-head">
-          <span class="issue-flag">${exp.flag_type.replaceAll("_", " ")}</span>
-          <span class="source-tag ${sourceClass}">${sourceLabel}</span>
-        </div>
-        ${exp.matched_rule ? `<div class="issue-rule">Matched: ${exp.matched_rule}</div>` : ""}
-        <div class="issue-explanation">${exp.explanation}</div>
-      </div>
-    `;
-  });
-
-  results.innerHTML = html;
-}
-
-async function uploadCsv() {
+async function uploadCsv(confirmedMapping) {
   const input = document.getElementById("csv-file-input");
   const btn = document.getElementById("csv-upload-btn");
   const results = document.getElementById("results");
 
-  if (!input.files.length) {
+  const file = confirmedMapping ? _pendingCsvFile : input.files[0];
+  if (!file) {
     results.innerHTML = '<div class="error">Choose a CSV file first.</div>';
     return;
   }
+  _pendingCsvFile = file;
 
   const formData = new FormData();
-  formData.append("file", input.files[0]);
+  formData.append("file", file);
+  if (confirmedMapping) {
+    formData.append("column_mapping", JSON.stringify(confirmedMapping));
+  }
 
   btn.disabled = true;
-  btn.textContent = "Uploading...";
+  btn.textContent = confirmedMapping ? "Re-checking with mapping..." : "Uploading...";
   results.innerHTML = '<div class="loading">Reading CSV and checking every row...</div>';
 
   try {
@@ -472,27 +364,58 @@ async function uploadCsv() {
 
 function renderColumnMismatch(data) {
   const results = document.getElementById("results");
-  let html = `
-    <div class="mismatch-box">
-      <h3>Column names don't match</h3>
-      <p style="font-size:13px; color:var(--text-muted); margin:0 0 4px;">Missing (expected but not found):</p>
-      <div class="col-list">
-        ${data.missing_columns.length
-          ? data.missing_columns.map(c => `<span class="col-tag col-missing">${c}</span>`).join("")
-          : '<span style="color:var(--text-faint)">none</span>'}
+  const hasSuggestions = Object.keys(data.suggested_mapping || {}).length > 0;
+  const canConfirm = hasSuggestions && data.unmapped_missing.length === 0;
+
+  let mappingRows = "";
+  for (const [found, expected] of Object.entries(data.suggested_mapping || {})) {
+    mappingRows += `
+      <div class="mapping-row">
+        <span class="col-tag col-unexpected">${found}</span>
+        <span class="mapping-arrow">&rarr;</span>
+        <span class="col-tag col-missing">${expected}</span>
       </div>
-      <p style="font-size:13px; color:var(--text-muted); margin:0 0 4px;">Unexpected (found but not needed):</p>
-      <div class="col-list">
-        ${data.unexpected_columns.length
-          ? data.unexpected_columns.map(c => `<span class="col-tag col-unexpected">${c}</span>`).join("")
-          : '<span style="color:var(--text-faint)">none</span>'}
-      </div>
-      <p style="font-size:12.5px; color:var(--text-faint); margin-top:12px;">
-        Rename your CSV's columns to match exactly, then re-upload. Nothing was processed.
+    `;
+  }
+
+  let html = `<div class="mismatch-box"><h3>Column names don't match</h3>`;
+
+  if (hasSuggestions) {
+    html += `
+      <p style="font-size:13px; color:var(--text-muted); margin:0 0 8px;">Suggested matches, based on name similarity:</p>
+      <div class="mapping-list">${mappingRows}</div>
+    `;
+  }
+
+  if (data.unmapped_missing.length) {
+    html += `
+      <p style="font-size:13px; color:var(--text-muted); margin:12px 0 4px;">No confident match found for:</p>
+      <div class="col-list">${data.unmapped_missing.map(c => `<span class="col-tag col-missing">${c}</span>`).join("")}</div>
+      <p style="font-size:12.5px; color:var(--text-faint); margin-top:8px;">
+        Rename these columns yourself in the CSV, since I can't guess them confidently.
       </p>
-    </div>
-  `;
+    `;
+  }
+
+  if (data.unmapped_unexpected.length) {
+    html += `
+      <p style="font-size:12.5px; color:var(--text-faint); margin-top:10px;">
+        These columns will be ignored (no match needed): ${data.unmapped_unexpected.join(", ")}
+      </p>
+    `;
+  }
+
+  if (canConfirm) {
+    html += `<button type="button" class="btn-primary" style="margin-top:14px;" onclick="confirmSuggestedMapping()">Use this mapping and check</button>`;
+    window._suggestedMapping = data.suggested_mapping;
+  }
+
+  html += `</div>`;
   results.innerHTML = html;
+}
+
+function confirmSuggestedMapping() {
+  uploadCsv(window._suggestedMapping);
 }
 
 function renderBatchResults(data) {

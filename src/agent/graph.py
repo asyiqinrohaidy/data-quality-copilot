@@ -46,7 +46,8 @@ FLAG_TO_QUERY = {
     "delivery_before_order": "delivery date is earlier than the order date",
     "total_value_mismatch": "total value does not match quantity times unit price",
     "duplicate_shipment_id": "two records share the same shipment id",
-    "statistical_outlier": "price to weight ratio inconsistent with typical freight density",
+    "extreme_price_outlier": "unit price is outside a plausible commercial range",
+    "unusual_price_weight_ratio": "price to weight ratio inconsistent with typical freight density",
 }
 
 

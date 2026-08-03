@@ -28,8 +28,16 @@ def run_deterministic_checks(df: pd.DataFrame) -> pd.DataFrame:
     """Returns a copy of df with one flag column per deterministic rule."""
     df = df.copy()
 
-    order_date = pd.to_datetime(df["order_date"])
-    delivery_date = pd.to_datetime(df["delivery_date"])
+    # Explicit format, not inferred: the dataset generator always writes
+    # ISO format (YYYY-MM-DD). Letting pandas guess is fragile -- if a
+    # date column ever gets reformatted by something like Excel (which
+    # silently converts date-like CSV columns to the local date format
+    # on save), pandas can end up guessing a different format per row
+    # instead of failing clearly. Pinning the format here means a
+    # mismatch raises immediately and obviously, rather than silently
+    # misparsing some rows.
+    order_date = pd.to_datetime(df["order_date"], format="%Y-%m-%d")
+    delivery_date = pd.to_datetime(df["delivery_date"], format="%Y-%m-%d")
 
     df["flagged_duplicate_id"] = df["shipment_id"].duplicated(keep=False)
     df["flagged_missing_destination"] = df["destination_country"].isna()

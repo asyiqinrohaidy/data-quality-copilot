@@ -14,7 +14,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 import pandas as pd
 
-from core import check_record, retrieve_rule, list_rules, check_records_batch, REQUIRED_COLUMNS, suggest_column_mapping
+from core import check_record, retrieve_rule, list_rules, check_records_batch, REQUIRED_COLUMNS, suggest_column_mapping, get_random_record
 
 app = FastAPI(title="Data Quality Copilot API")
 
@@ -57,6 +57,13 @@ def api_retrieve_rule(request: RetrieveRuleRequest):
 @app.get("/rules")
 def api_list_rules():
     return list_rules()
+
+
+@app.get("/random-record")
+def api_random_record(flagged: str = None):
+    # flagged comes in as a query string: "true", "false", or omitted
+    flagged_bool = {"true": True, "false": False}.get(flagged, None)
+    return get_random_record(flagged=flagged_bool)
 
 
 @app.post("/check-records-csv")

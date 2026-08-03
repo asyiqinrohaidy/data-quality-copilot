@@ -26,6 +26,16 @@ ML_ONLY_RECORD = {
     "unit_price_usd": 1500.0, "total_value_usd": 75000.0,
 }
 
+# Price alone is implausible (way above the $2000 plausible-range ceiling
+# Rule 1.4 describes), but weight is normal -- this is genuinely a
+# different pattern from ML_ONLY_RECORD above (where price and weight are
+# each individually plausible, only their ratio is off).
+EXTREME_PRICE_RECORD = {
+    **NORMAL_RECORD, "shipment_id": "SHP-TEST-PRICE",
+    "weight_kg": 25.0, "quantity": 100,
+    "unit_price_usd": 9999.0, "total_value_usd": 999900.0,
+}
+
 
 def _run_agent(record: dict) -> dict:
     agent = build_graph()
@@ -54,10 +64,26 @@ def test_bad_record_explanations_reference_correct_rules():
 def test_ml_flagged_record_matches_correct_rule():
     """
     Regression test for the Day 4 bug specifically: the ML-detected
-    statistical_outlier flag must match Rule 1.5 (the rule written to
+    unusual_price_weight_ratio flag must match Rule 1.5 (the rule written to
     describe it), not an unrelated rule that happens to share a keyword.
     """
     result = _run_agent(ML_ONLY_RECORD)
     flag_types = {e["flag_type"]: e["matched_rule"] for e in result["explanations"]}
-    assert "statistical_outlier" in flag_types
-    assert flag_types["statistical_outlier"] == "Rule 1.5"
+    assert "unusual_price_weight_ratio" in flag_types
+    assert flag_types["unusual_price_weight_ratio"] == "Rule 1.5"
+
+
+def test_extreme_price_record_matches_rule_1_4():
+    """
+    Regression test for a real gap found while building a demo file: every
+    ML flag used to route to the same query text regardless of what
+    actually triggered it, so Rule 1.4 was never reachable even though it
+    exists in the corpus. Fixed by distinguishing "price alone is
+    implausible" from "price/weight ratio is off" using the same range
+    Rule 1.4 itself describes. This record's price is absurd on its own
+    (weight is normal), so it should route to Rule 1.4, not 1.5.
+    """
+    result = _run_agent(EXTREME_PRICE_RECORD)
+    flag_types = {e["flag_type"]: e["matched_rule"] for e in result["explanations"]}
+    assert "extreme_price_outlier" in flag_types
+    assert flag_types["extreme_price_outlier"] == "Rule 1.4"

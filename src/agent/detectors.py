@@ -53,10 +53,30 @@ def detect_flags(record: dict) -> list[dict]:
         score = model.decision_function(X)[0]
 
         if prediction == -1:
+            # The model just says "this is unusual" -- it doesn't say WHY.
+            # Distinguish the two patterns it was trained to catch using the
+            # same plausible-range logic Rule 1.4 itself describes: if the
+            # unit price alone is outside a normal commercial range, that's
+            # an extreme_price_outlier (matches Rule 1.4). Otherwise, the
+            # price is individually plausible, so the anomaly must be the
+            # price/weight RATIO -- unusual_price_weight_ratio (Rule 1.5).
+            # Without this, every ML flag was routed to Rule 1.5 by default,
+            # which meant Rule 1.4 was never actually reachable in practice
+            # even though it exists in the corpus -- found while building a
+            # demo file meant to exercise every rule.
+            PLAUSIBLE_PRICE_MIN, PLAUSIBLE_PRICE_MAX = 0.10, 2000.0
+            unit_price = record.get("unit_price_usd", 0)
+            if not (PLAUSIBLE_PRICE_MIN <= unit_price <= PLAUSIBLE_PRICE_MAX):
+                ml_flag_type = "extreme_price_outlier"
+                ml_detail = f"unit_price_usd ({unit_price}) is outside a plausible commercial range; Isolation Forest anomaly score {score:.3f}"
+            else:
+                ml_flag_type = "unusual_price_weight_ratio"
+                ml_detail = f"price/weight combination is statistically unusual though individually plausible; Isolation Forest anomaly score {score:.3f}"
+
             flags.append({
-                "type": "statistical_outlier",
+                "type": ml_flag_type,
                 "source": "ml",
-                "detail": f"Isolation Forest anomaly score {score:.3f} (lower = more anomalous)",
+                "detail": ml_detail,
             })
     except FileNotFoundError:
         pass  # model not trained yet -- ML layer skipped, not a hard failure
